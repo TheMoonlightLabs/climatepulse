@@ -1,0 +1,10 @@
+{
+  "name": "climatepulse",
+  "version": "0.1.0",
+  "description": "Zero-key live Climate Anomaly, Solar & Air-Quality Reference Explorer powered by Open-Meteo APIs.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "MIT"
+}

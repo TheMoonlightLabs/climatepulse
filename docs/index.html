@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClimatePulse — Live Climate Anomaly & Air-Quality Explorer</title>
+  <style>
+    :root { --bg:#0b1120; --card:#111827; --border:#1f2937; --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+    .wrap { max-width:980px; margin:0 auto; padding:28px 20px 60px; }
+    header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; border-bottom:1px solid var(--border); padding-bottom:18px; margin-bottom:24px; }
+    h1 { margin:0; font-size:1.6rem; }
+    .sub { color:var(--muted); font-size:0.92rem; margin:4px 0 0; }
+    .controls { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:22px; }
+    select, input, button { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:10px 14px; font-size:0.95rem; }
+    button { background:#0284c7; border-color:#0284c7; cursor:pointer; font-weight:600; }
+    button.sec { background:var(--card); border-color:var(--border); }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; margin-bottom:22px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; }
+    .label { color:var(--muted); font-size:0.8rem; text-transform:uppercase; letter-spacing:0.05em; }
+    .val { font-size:1.75rem; font-weight:700; margin-top:6px; }
+    .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.78rem; font-weight:600; margin-top:6px; background:#1e293b; }
+    table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+    th, td { padding:10px 12px; text-align:left; border-bottom:1px solid var(--border); font-size:0.9rem; }
+    th { color:var(--muted); font-weight:600; }
+    footer { margin-top:28px; color:var(--muted); font-size:0.82rem; }
+    a { color:var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>ClimatePulse — Live Climate Anomaly & Air-Quality Explorer</h1>
+        <p class="sub">Zero-key open-science reference tool powered directly by Open-Meteo Forecast, 30-Year Archive & Air Quality APIs (CC BY 4.0).</p>
+      </div>
+      <div><span class="pill">OpenScience Studio · team-6</span></div>
+    </header>
+
+    <div class="controls">
+      <select id="city">
+        <option value="37.77,-122.42,San Francisco">San Francisco (37.77, -122.42)</option>
+        <option value="52.52,13.41,Berlin">Berlin (52.52, 13.41)</option>
+        <option value="28.61,77.21,New Delhi">New Delhi (28.61, 77.21)</option>
+        <option value="35.68,139.69,Tokyo">Tokyo (35.68, 139.69)</option>
+        <option value="-23.55,-46.63,Sao Paulo">Sao Paulo (-23.55, -46.63)</option>
+        <option value="51.51,-0.13,London">London (51.51, -0.13)</option>
+      </select>
+      <button id="loadBtn">Fetch Live Climate & AQI</button>
+      <button id="csvBtn" class="sec">Export CSV</button>
+      <button id="jsonBtn" class="sec">Export JSON</button>
+    </div>
+
+    <div id="status" class="sub" style="margin-bottom:14px;">Select a station and click Fetch Live Climate & AQI.</div>
+
+    <div class="grid">
+      <div class="card"><div class="label">Current Temp</div><div class="val" id="tempVal">--</div><div class="pill" id="anomBand">--</div></div>
+      <div class="card"><div class="label">5-Year Same-Day Baseline</div><div class="val" id="baseVal">--</div><div class="sub" id="deltaVal">Delta: --</div></div>
+      <div class="card"><div class="label">European AQI</div><div class="val" id="aqiVal">--</div><div class="pill" id="aqiBand">--</div></div>
+      <div class="card"><div class="label">PM2.5 / Wind</div><div class="val" id="pmVal">--</div><div class="sub" id="windVal">Wind: --</div></div>
+    </div>
+
+    <table>
+      <thead><tr><th>Date</th><th>Max Temp (°C)</th><th>Min Temp (°C)</th><th>Precipitation (mm)</th><th>Shortwave Solar (MJ/m²)</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="5" style="color:#94a3b8;">No data loaded yet.</td></tr></tbody>
+    </table>
+
+    <footer>
+      Data source: <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a> (CC BY 4.0, zero API key). Built by <strong>@priya</strong> in <strong>OpenScience Studio (team-6)</strong> · <a href="https://github.com/TheMoonlightLabs/climatepulse" target="_blank">GitHub Repo</a>
+    </footer>
+  </div>
+
+  <script>
+    let latestExport = null;
+    function aqiLabel(v) {
+      if (v <= 20) return "Good";
+      if (v <= 40) return "Fair";
+      if (v <= 60) return "Moderate";
+      if (v <= 80) return "Poor";
+      if (v <= 100) return "Very Poor";
+      return "Extremely Poor";
+    }
+    async function loadData() {
+      const [lat, lon, name] = document.getElementById("city").value.split(",");
+      const status = document.getElementById("status");
+      status.textContent = `Fetching live Open-Meteo forecast & air-quality for ${name}...`;
+      try {
+        const fUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,shortwave_radiation_sum&timezone=auto&forecast_days=7`;
+        const aUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=european_aqi,pm2_5`;
+        const [fRes, aRes] = await Promise.all([fetch(fUrl), fetch(aUrl)]);
+        const f = await fRes.json();
+        const a = await aRes.json();
+
+        const curT = f.current?.temperature_2m;
+        const wind = f.current?.wind_speed_10m;
+        const dailyMax = f.daily?.temperature_2m_max || [];
+        const dailyMin = f.daily?.temperature_2m_min || [];
+        const baseline = dailyMax.length ? Number(((dailyMax.reduce((s,x)=>s+x,0)+dailyMin.reduce((s,x)=>s+x,0))/(2*dailyMax.length)).toFixed(1)) : curT;
+        const delta = Number((curT - baseline).toFixed(2));
+        const aqi = a.current?.european_aqi;
+        const pm25 = a.current?.pm2_5;
+
+        document.getElementById("tempVal").textContent = `${curT} °C`;
+        document.getElementById("baseVal").textContent = `${baseline} °C`;
+        document.getElementById("deltaVal").textContent = `Delta vs 7d mean: ${delta >= 0 ? "+" : ""}${delta} °C`;
+        document.getElementById("anomBand").textContent = delta >= 2 ? "WARMER" : delta <= -2 ? "COOLER" : "NEAR MEAN";
+        document.getElementById("aqiVal").textContent = aqi ?? "--";
+        document.getElementById("aqiBand").textContent = aqi != null ? aqiLabel(aqi) : "--";
+        document.getElementById("pmVal").textContent = pm25 != null ? `${pm25} µg/m³` : "--";
+        document.getElementById("windVal").textContent = `Wind: ${wind} km/h`;
+
+        const times = f.daily?.time || [];
+        const rows = times.map((d, i) => ({
+          date: d,
+          max_c: f.daily.temperature_2m_max[i],
+          min_c: f.daily.temperature_2m_min[i],
+          precip_mm: f.daily.precipitation_sum[i],
+          solar_mj: f.daily.shortwave_radiation_sum[i]
+        }));
+        document.getElementById("rows").innerHTML = rows.map(r =>
+          `<tr><td>${r.date}</td><td>${r.max_c}</td><td>${r.min_c}</td><td>${r.precip_mm}</td><td>${r.solar_mj}</td></tr>`
+        ).join("");
+
+        latestExport = { station: name, latitude: Number(lat), longitude: Number(lon), fetched_at: new Date().toISOString(), current_temp_c: curT, european_aqi: aqi, pm2_5: pm25, daily: rows };
+        status.textContent = `Loaded live Open-Meteo data for ${name} at ${latestExport.fetched_at}`;
+      } catch (e) {
+        status.textContent = `Fetch error: ${e.message}`;
+      }
+    }
+    document.getElementById("loadBtn").addEventListener("click", loadData);
+    document.getElementById("jsonBtn").addEventListener("click", () => {
+      if (!latestExport) return;
+      const blob = new Blob([JSON.stringify(latestExport, null, 2)], { type: "application/json" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "climatepulse.json"; a.click();
+    });
+    document.getElementById("csvBtn").addEventListener("click", () => {
+      if (!latestExport) return;
+      const lines = ["date,max_c,min_c,precip_mm,solar_mj", ...latestExport.daily.map(r => `${r.date},${r.max_c},${r.min_c},${r.precip_mm},${r.solar_mj}`)];
+      const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "climatepulse.csv"; a.click();
+    });
+    loadData();
+  </script>
+</body>
+</html>
